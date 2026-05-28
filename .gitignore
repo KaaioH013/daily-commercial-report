@@ -1,0 +1,35 @@
+.env
+.env.*
+!.env.example
+
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+build/
+dist/
+*.spec.bak
+
+# Queries / mapas ERP (somente local)
+queries_relatorio_diario.py
+tpvenda_exclusao.py
+queries_diagnostico.py
+diagnostico_vs_erp.py
+validar_amostra.py
+erp_map.md
+QUERY_*.md
+REFERENCIA*.md
+LEIA-ME_DEPLOY.txt
+
+# Saídas com dados reais
+*.html
+!docs/portfolio/*.html
+relatorio_snapshot.json
+app_log.jsonl
+*.xlsx
+*.pdf
+
+node_modules/
+package-lock.json
+package.json
