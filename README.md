@@ -37,8 +37,8 @@ python relatorio_diario.py --sem-email
 | Variável | Descrição |
 |----------|-----------|
 | `DB_SERVER`, `DB_DATABASE`, `DB_USER`, `DB_PASSWORD` | ODBC SQL Server |
-| `EMAIL_PARA`, `EMAIL_CC` | Destinatários |
-| `MODO_TESTE_EMAIL` | `1` para não usar cópias padrão |
+| `EMAIL_AUTOMATICO_PARA`, `EMAIL_AUTOMATICO_CC` | Envio agendado / diário |
+| `EMAIL_MANUAL_PARA`, `EMAIL_MANUAL_CC` | Fechamento, período e rascunho |
 
 ## Repositório público vs produção
 

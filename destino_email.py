@@ -1,30 +1,61 @@
-"""Destinatários padrão do relatório diário (configure via .env em produção)."""
+"""Destinatários de e-mail por modo de envio — sempre via .env."""
 
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
+from typing import Literal
 
-# Padrões vazios no repositório público — preencha EMAIL_PARA / EMAIL_CC no .env
-EMAIL_PADRAO_PARA = os.getenv("EMAIL_PARA_DEFAULT", "")
-
-EMAIL_PADRAO_CC = os.getenv("EMAIL_CC_DEFAULT", "")
-
-# Nome legado usado em vários módulos (= mesmo que PARA)
-EMAIL_PADRAO_COMERCIAL = EMAIL_PADRAO_PARA
+ModoEnvio = Literal["automatico", "manual"]
 
 _SEM_CC_MARKER = frozenset({"-", "0", "none", "sem", "nenhum"})
-_MODO_TESTE_ON = frozenset({"1", "true", "sim", "yes"})
+
+_CHAVES: dict[ModoEnvio, tuple[str, str]] = {
+    "automatico": ("EMAIL_AUTOMATICO_PARA", "EMAIL_AUTOMATICO_CC"),
+    "manual": ("EMAIL_MANUAL_PARA", "EMAIL_MANUAL_CC"),
+}
 
 
-def email_cc_efetivo() -> str:
-    """
-    Cc para envio: .env EMAIL_CC; se vazio, usa padrão do código, exceto em modo teste.
-    MODO_TESTE_EMAIL=1 (ou true/sim/yes): não aplica cópia padrão; só envia Cc se EMAIL_CC
-    tiver endereços. EMAIL_CC=- (ou none/sem/nenhum/0) força sem cópia mesmo fora do modo teste.
-    """
-    raw = (os.getenv("EMAIL_CC") or "").strip()
+@dataclass(frozen=True)
+class DestinosEmail:
+    para: str
+    cc: str
+    modo: ModoEnvio
+
+
+def _cc_efetivo(raw: str) -> str:
     if raw.lower() in _SEM_CC_MARKER:
         return ""
-    if (os.getenv("MODO_TESTE_EMAIL") or "").strip().lower() in _MODO_TESTE_ON:
-        return raw
-    return raw or EMAIL_PADRAO_CC
+    return raw
+
+
+def resolver_destinos(modo: ModoEnvio) -> DestinosEmail:
+    """
+    Lê destinatários do .env conforme o modo:
+      - automatico: agendamento / relatório diário com envio
+      - manual: fechamento, rascunho Outlook, envios pelo app em fechamento/período
+    """
+    para_key, cc_key = _CHAVES[modo]
+    para = (os.getenv(para_key) or "").strip()
+    cc = _cc_efetivo((os.getenv(cc_key) or "").strip())
+
+    if not para:
+        legado_para = (os.getenv("EMAIL_PARA") or "").strip()
+        if legado_para and modo == "automatico":
+            para = legado_para
+            legado_cc = _cc_efetivo((os.getenv("EMAIL_CC") or "").strip())
+            if legado_cc and not cc:
+                cc = legado_cc
+
+    if not para:
+        rotulo = "automático" if modo == "automatico" else "manual"
+        raise ValueError(
+            f"Configure {para_key} no .env (envio {rotulo}). "
+            f"Cc opcional em {cc_key} (use '-' para sem cópia)."
+        )
+
+    return DestinosEmail(para=para, cc=cc, modo=modo)
+
+
+def chaves_env_modo(modo: ModoEnvio) -> tuple[str, str]:
+    return _CHAVES[modo]

@@ -55,10 +55,11 @@ class RelatorioApp(ctk.CTk):
         self._events: queue.Queue[tuple[str, object]] = queue.Queue()
         self._running = False
 
-        # Email
-        self.email_para = StringVar()
-        self.email_cc = StringVar()
-        self.modo_teste = BooleanVar(value=False)
+        # E-mail (.env)
+        self.email_automatico_para = StringVar()
+        self.email_automatico_cc = StringVar()
+        self.email_manual_para = StringVar()
+        self.email_manual_cc = StringVar()
 
         # SQL
         self.db_server = StringVar()
@@ -107,7 +108,7 @@ class RelatorioApp(ctk.CTk):
         for name in (
             "Relatorio diario",
             "Fechamento de mes",
-            "E-mails / Modo Teste",
+            "E-mails (.env)",
             "Configuracao SQL",
             "Periodo Personalizado",
         ):
@@ -196,41 +197,60 @@ class RelatorioApp(ctk.CTk):
         ).pack(anchor="w", pady=4)
 
     def _build_email_tab(self) -> None:
-        tab = self._t("E-mails / Modo Teste")
+        tab = self._t("E-mails (.env)")
 
         ctk.CTkLabel(
             tab,
             text=(
-                "Configure aqui para quem o relatorio vai. Para testar sem copiar a "
-                "diretoria, ligue o Modo Teste e coloque seu e-mail em 'Enviar para'."
+                "Destinatarios ficam no .env. Envio automatico (agendamento/diario) usa "
+                "EMAIL_AUTOMATICO_*; fechamento, periodo e rascunho usam EMAIL_MANUAL_*."
             ),
             wraplength=780,
             font=FONT_NORMAL,
         ).pack(anchor="w", pady=(0, 12))
 
-        ctk.CTkCheckBox(
-            tab,
-            text="Modo Teste ligado (nao usa copia padrao automatica)",
-            variable=self.modo_teste,
-            command=self._refresh_email_preview,
-            font=FONT_NORMAL,
-        ).pack(anchor="w", pady=6)
-
         form = ctk.CTkFrame(tab, fg_color="transparent")
         form.pack(fill="x", pady=6)
         form.grid_columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(form, text="Enviar para:", font=FONT_NORMAL, anchor="w").grid(
-            row=0, column=0, sticky="w", pady=5
-        )
-        ctk.CTkEntry(form, textvariable=self.email_para, font=FONT_NORMAL).grid(
-            row=0, column=1, sticky="ew", padx=(10, 0), pady=5
-        )
-        ctk.CTkLabel(form, text="Copia (Cc):", font=FONT_NORMAL, anchor="w").grid(
+        ctk.CTkLabel(
+            form,
+            text="Envio automatico (agendamento / diario)",
+            font=FONT_NORMAL,
+            anchor="w",
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(4, 6))
+
+        ctk.CTkLabel(form, text="Para:", font=FONT_NORMAL, anchor="w").grid(
             row=1, column=0, sticky="w", pady=5
         )
-        ctk.CTkEntry(form, textvariable=self.email_cc, font=FONT_NORMAL).grid(
+        ctk.CTkEntry(form, textvariable=self.email_automatico_para, font=FONT_NORMAL).grid(
             row=1, column=1, sticky="ew", padx=(10, 0), pady=5
+        )
+        ctk.CTkLabel(form, text="Cc:", font=FONT_NORMAL, anchor="w").grid(
+            row=2, column=0, sticky="w", pady=5
+        )
+        ctk.CTkEntry(form, textvariable=self.email_automatico_cc, font=FONT_NORMAL).grid(
+            row=2, column=1, sticky="ew", padx=(10, 0), pady=5
+        )
+
+        ctk.CTkLabel(
+            form,
+            text="Envio manual (fechamento / periodo / rascunho)",
+            font=FONT_NORMAL,
+            anchor="w",
+        ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(14, 6))
+
+        ctk.CTkLabel(form, text="Para:", font=FONT_NORMAL, anchor="w").grid(
+            row=4, column=0, sticky="w", pady=5
+        )
+        ctk.CTkEntry(form, textvariable=self.email_manual_para, font=FONT_NORMAL).grid(
+            row=4, column=1, sticky="ew", padx=(10, 0), pady=5
+        )
+        ctk.CTkLabel(form, text="Cc:", font=FONT_NORMAL, anchor="w").grid(
+            row=5, column=0, sticky="w", pady=5
+        )
+        ctk.CTkEntry(form, textvariable=self.email_manual_cc, font=FONT_NORMAL).grid(
+            row=5, column=1, sticky="ew", padx=(10, 0), pady=5
         )
 
         btns = ctk.CTkFrame(tab, fg_color="transparent")
@@ -428,10 +448,12 @@ class RelatorioApp(ctk.CTk):
             messagebox.showerror("Data invalida", "Use o formato AAAA-MM-DD.\nEx: 2026-04-01")
             return
         enviar = self.periodo_send_email.get()
-        if enviar and not self._confirm_send("Confirmar envio do periodo"):
+        if enviar and not self._confirm_send("manual", "Confirmar envio do periodo"):
             return
         argv = ["--periodo-livre", ini_str, fim_str, "--nao-salvar-snapshot"]
-        if not enviar:
+        if enviar:
+            argv.extend(["--modo-envio", "manual"])
+        else:
             argv.append("--sem-email")
         self._run_report(argv, label=f"Periodo {ini_str} a {fim_str}")
 
@@ -447,9 +469,10 @@ class RelatorioApp(ctk.CTk):
 
     def _load_email_form(self) -> None:
         s = load_email_settings()
-        self.email_para.set(s.email_para)
-        self.email_cc.set(s.email_cc)
-        self.modo_teste.set(s.modo_teste)
+        self.email_automatico_para.set(s.automatico_para)
+        self.email_automatico_cc.set(s.automatico_cc)
+        self.email_manual_para.set(s.manual_para)
+        self.email_manual_cc.set(s.manual_cc)
 
     def reload_email_form(self) -> None:
         self._load_email_form()
@@ -458,9 +481,10 @@ class RelatorioApp(ctk.CTk):
 
     def _current_email_settings(self) -> EmailSettings:
         return EmailSettings(
-            email_para=self.email_para.get().strip(),
-            email_cc=self.email_cc.get().strip(),
-            modo_teste=bool(self.modo_teste.get()),
+            automatico_para=self.email_automatico_para.get().strip(),
+            automatico_cc=self.email_automatico_cc.get().strip(),
+            manual_para=self.email_manual_para.get().strip(),
+            manual_cc=self.email_manual_cc.get().strip(),
         )
 
     def save_email_form(self) -> None:
@@ -471,51 +495,75 @@ class RelatorioApp(ctk.CTk):
 
     def restore_email_defaults(self) -> None:
         if not messagebox.askyesno(
-            "Restaurar producao",
+            "Limpar destinatarios",
             (
-                "Isso vai desligar o modo teste e deixar EMAIL_PARA/EMAIL_CC vazios.\n"
-                "Com isso, o relatorio volta a usar os e-mails padrao do codigo.\n\n"
+                "Isso vai limpar EMAIL_AUTOMATICO_* e EMAIL_MANUAL_* no .env.\n"
+                "Voce precisara preencher de novo antes de enviar.\n\n"
                 "Deseja continuar?"
             ),
         ):
             return
         s = restore_production_defaults()
-        self.email_para.set(s.email_para)
-        self.email_cc.set(s.email_cc)
-        self.modo_teste.set(s.modo_teste)
+        self.email_automatico_para.set(s.automatico_para)
+        self.email_automatico_cc.set(s.automatico_cc)
+        self.email_manual_para.set(s.manual_para)
+        self.email_manual_cc.set(s.manual_cc)
         self._refresh_email_preview()
-        self._log("Padrao de producao restaurado no .env.")
+        self._log("Destinatarios de e-mail limpos no .env.")
 
     def _refresh_email_preview(self, *_args: object) -> None:
         preview = preview_email(self._current_email_settings())
-        cc_text = preview.cc or "(sem copia)"
-        mode = "LIGADO" if preview.modo_teste else "DESLIGADO"
-        color = "orange" if preview.modo_teste else "green"
-        self.mode_badge.configure(text=f"Modo Teste: {mode}", text_color=color)
+        ok_auto = preview.automatico.ok
+        ok_man = preview.manual.ok
+        if ok_auto and ok_man:
+            color = "green"
+            badge = "E-mails: automatico e manual OK"
+        elif ok_auto or ok_man:
+            color = "orange"
+            badge = "E-mails: configure os dois modos no .env"
+        else:
+            color = "red"
+            badge = "E-mails: nao configurados"
+        self.mode_badge.configure(text=badge, text_color=color)
+
+        auto_cc = preview.automatico.cc
+        man_cc = preview.manual.cc
+        auto_err = f"\n  Erro: {preview.automatico.erro}" if not ok_auto else ""
+        man_err = f"\n  Erro: {preview.manual.erro}" if not ok_man else ""
         self.email_preview.configure(
             text=(
-                f"Resumo do envio atual:\n"
-                f"  Para: {preview.para} ({preview.para_origem})\n"
-                f"  Cc: {cc_text} ({preview.cc_origem})\n"
-                f"  Modo Teste: {mode}\n\n"
-                "Importante: modo teste ligado nao usa copia padrao automatica."
+                "Resumo (.env):\n"
+                f"  Automatico — Para: {preview.automatico.para}\n"
+                f"             Cc: {auto_cc}{auto_err}\n"
+                f"  Manual — Para: {preview.manual.para}\n"
+                f"           Cc: {man_cc}{man_err}"
             )
         )
 
-    def _confirm_send(self, title: str) -> bool:
-        preview = preview_email(load_email_settings())
-        cc_text = preview.cc or "(sem copia)"
-        if preview.modo_teste:
-            return messagebox.askyesno(
-                title,
-                f"Modo Teste esta LIGADO.\n\nPara: {preview.para}\nCc: {cc_text}\n\nEnviar e-mail de teste?",
-            )
+    def _confirm_send(self, modo: str, title: str) -> bool:
+        from destino_email import resolver_destinos
+
+        settings = self._current_email_settings()
+        preview = preview_email(settings)
+        bloco = preview.automatico if modo == "automatico" else preview.manual
+        if not bloco.ok:
+            messagebox.showerror("E-mail nao configurado", bloco.erro)
+            return False
+
+        load_dotenv_into_environ()
+        from env_settings import apply_email_settings_to_environ
+
+        apply_email_settings_to_environ(settings)
+        dest = resolver_destinos(modo)  # type: ignore[arg-type]
+        cc_text = dest.cc or "(sem copia)"
+        rotulo = "AUTOMATICO (producao/agendamento)" if modo == "automatico" else "MANUAL (fechamento/revisao)"
         return messagebox.askyesno(
             title,
             (
-                "Atencao: Modo Teste esta DESLIGADO.\n"
-                "Este envio pode ir para os e-mails de producao/diretoria.\n\n"
-                f"Para: {preview.para}\nCc: {cc_text}\n\nConfirmar envio real?"
+                f"Modo de envio: {rotulo}\n\n"
+                f"Para: {dest.para}\n"
+                f"Cc: {cc_text}\n\n"
+                "Confirmar envio?"
             ),
         )
 
@@ -525,9 +573,13 @@ class RelatorioApp(ctk.CTk):
 
     def run_daily_report(self) -> None:
         send = bool(self.daily_send_email.get())
-        if send and not self._confirm_send("Confirmar envio diario"):
+        if send and not self._confirm_send("automatico", "Confirmar envio diario"):
             return
-        argv: list[str] = [] if send else ["--sem-email"]
+        argv: list[str] = []
+        if send:
+            argv.extend(["--modo-envio", "automatico"])
+        else:
+            argv.append("--sem-email")
         self._run_report(argv, "Relatorio diario")
 
     def run_closing_report(self) -> None:
@@ -536,10 +588,12 @@ class RelatorioApp(ctk.CTk):
             messagebox.showerror("Mes invalido", "Informe o mes no formato YYYY-MM.")
             return
         send = bool(self.closing_send_email.get())
-        if send and not self._confirm_send("Confirmar envio do fechamento"):
+        if send and not self._confirm_send("manual", "Confirmar envio do fechamento"):
             return
         argv = ["--painel-mes", mes, "--fechar-mes", mes]
-        if not send:
+        if send:
+            argv.extend(["--modo-envio", "manual"])
+        else:
             argv.append("--sem-email")
         self._run_report(argv, f"Fechamento {mes}")
 

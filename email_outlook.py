@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 from dotenv import load_dotenv
 
 from app_paths import project_root
-from destino_email import EMAIL_PADRAO_COMERCIAL, email_cc_efetivo
+from destino_email import ModoEnvio, resolver_destinos
 
 load_dotenv(project_root() / ".env")
 
@@ -19,10 +18,11 @@ def _outlook_separar_enderecos(s: str) -> str:
     return "; ".join(partes)
 
 
-def _destinos() -> tuple[str, str]:
-    para = (os.getenv("EMAIL_PARA") or "").strip() or EMAIL_PADRAO_COMERCIAL
-    cc = email_cc_efetivo()
-    return _outlook_separar_enderecos(para), _outlook_separar_enderecos(cc) if cc else ""
+def destinos_outlook(modo_envio: ModoEnvio = "automatico") -> tuple[str, str]:
+    dest = resolver_destinos(modo_envio)
+    para = _outlook_separar_enderecos(dest.para)
+    cc = _outlook_separar_enderecos(dest.cc) if dest.cc else ""
+    return para, cc
 
 
 def send_report_email_outlook(
@@ -31,10 +31,12 @@ def send_report_email_outlook(
     *,
     html_body: str | None = None,
     dry_run: bool = False,
+    modo_envio: ModoEnvio = "automatico",
 ) -> None:
-    mail_to, mail_cc = _destinos()
+    mail_to, mail_cc = destinos_outlook(modo_envio)
     if dry_run:
         print("--- DRY-RUN (Outlook não acionado) ---")
+        print(f"Modo: {modo_envio}")
         print(f"Para: {mail_to or '(vazio)'}")
         if mail_cc:
             print(f"Cc: {mail_cc}")

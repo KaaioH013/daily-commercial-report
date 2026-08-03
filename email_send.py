@@ -12,7 +12,7 @@ from email.mime.text import MIMEText
 from dotenv import load_dotenv
 
 from app_paths import project_root
-from destino_email import EMAIL_PADRAO_COMERCIAL, email_cc_efetivo
+from destino_email import ModoEnvio, resolver_destinos
 
 load_dotenv(project_root() / ".env")
 
@@ -21,16 +21,16 @@ def _split_destinatarios(s: str) -> list[str]:
     return [x.strip() for x in re.split(r"[;,]", s) if x.strip()]
 
 
-def _get_smtp_config() -> dict[str, str | int]:
-    cc_raw = email_cc_efetivo()
+def _get_smtp_config(modo_envio: ModoEnvio = "automatico") -> dict[str, str | int]:
+    dest = resolver_destinos(modo_envio)
     return {
         "host": (os.getenv("SMTP_HOST") or "").strip(),
         "port": int(os.getenv("SMTP_PORT") or "587"),
         "user": (os.getenv("SMTP_USER") or "").strip(),
         "password": (os.getenv("SMTP_PASSWORD") or "").strip(),
         "mail_from": (os.getenv("EMAIL_DE") or os.getenv("SMTP_USER") or "").strip(),
-        "mail_to": (os.getenv("EMAIL_PARA") or "").strip() or EMAIL_PADRAO_COMERCIAL,
-        "mail_cc": cc_raw,
+        "mail_to": dest.para,
+        "mail_cc": dest.cc,
     }
 
 
@@ -40,10 +40,12 @@ def send_report_email(
     *,
     html_body: str | None = None,
     dry_run: bool = False,
+    modo_envio: ModoEnvio = "automatico",
 ) -> None:
-    cfg = _get_smtp_config()
+    cfg = _get_smtp_config(modo_envio)
     if dry_run:
         print("--- DRY-RUN (e-mail não enviado) ---")
+        print(f"Modo: {modo_envio}")
         print(f"Assunto: {subject}")
         print("--- Corpo (texto) ---")
         print(body_plain)
@@ -53,8 +55,11 @@ def send_report_email(
         return
 
     if not cfg["host"] or not cfg["mail_to"]:
+        from destino_email import chaves_env_modo
+
+        para_key, _ = chaves_env_modo(modo_envio)
         raise ValueError(
-            "Para enviar, configure SMTP_HOST e EMAIL_PARA no .env (veja .env.example)."
+            f"Para enviar, configure SMTP_HOST e {para_key} no .env."
         )
 
     msg = MIMEMultipart("alternative") if html_body else MIMEMultipart()
@@ -67,9 +72,9 @@ def send_report_email(
     if html_body:
         msg.attach(MIMEText(html_body, "html", "utf-8"))
 
-    recipients = _split_destinatarios(cfg["mail_to"])
+    recipients = _split_destinatarios(str(cfg["mail_to"]))
     if cfg["mail_cc"]:
-        recipients.extend(_split_destinatarios(cfg["mail_cc"]))
+        recipients.extend(_split_destinatarios(str(cfg["mail_cc"])))
 
     port = int(cfg["port"])
     ctx = ssl.create_default_context()

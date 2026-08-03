@@ -15,7 +15,7 @@ from pathlib import Path
 import db_config
 import snapshot_store
 from app_paths import project_root
-from destino_email import EMAIL_PADRAO_CC, EMAIL_PADRAO_PARA
+from destino_email import ModoEnvio, resolver_destinos
 from email_outlook import send_report_email_outlook
 from email_send import send_report_email
 try:
@@ -61,7 +61,7 @@ MES_PT = (
 )
 
 CREDITO_RELATORIO_TEXTO = (
-    "Relatório comercial diário — dados operacionais."
+    "Desenvolvido por CS Analytics para Helibombas Helicoidal."
 )
 
 
@@ -182,6 +182,41 @@ def _semanas_uteis_chunks(inicio: date, fim: date) -> list[list[date]]:
     return [dias[i : i + 5] for i in range(0, len(dias), 5)]
 
 
+def ultimo_dia_util_antes_de(d: date) -> date:
+    """Retorna o último dia útil estritamente antes de *d* (não inclui *d*)."""
+    anterior = d - timedelta(days=1)
+    while anterior.weekday() >= 5:
+        anterior -= timedelta(days=1)
+    return anterior
+
+
+def _ultimo_dia_util_do_periodo(inicio: date, fim: date) -> date:
+    """Retorna o último dia útil entre início e fim (inclusive)."""
+    d = fim
+    while d >= inicio:
+        if d.weekday() < 5:
+            return d
+        d -= timedelta(days=1)
+    return fim
+
+
+def _rotulo_dados_ate(inicio: date, fim: date) -> tuple[date, str]:
+    """Data do cabeçalho 'Dados até' e sufixo quando o fim civil cai em fim de semana."""
+    ultimo = _ultimo_dia_util_do_periodo(inicio, fim)
+    if ultimo < fim:
+        return ultimo, " (último dia útil)"
+    return ultimo, ""
+
+
+def montar_assunto_email(ini: date, fim: date) -> str:
+    """Assunto padrão do e-mail (diário, fechamento ou rascunho manual)."""
+    dados_ate = _ultimo_dia_util_do_periodo(ini, fim)
+    return (
+        f"Comercial | Cotações e pedidos de venda — {MES_PT[fim.month]}/{fim.year} "
+        f"(até {dados_ate.strftime('%d/%m/%Y')})"
+    )
+
+
 def montar_corpo(
     hoje: date,
     ontem: date,
@@ -205,19 +240,23 @@ def montar_corpo(
 ) -> tuple[str, str]:
     ini, fim = (ini_periodo, fim_periodo) if ini_periodo and fim_periodo else periodo_mes_vigente(ontem)
     em = atualizado_em if atualizado_em is not None else hoje
+    dados_ate, sufixo_dados_ate = _rotulo_dados_ate(ini, fim)
+    ultimo_dia_util = dados_ate
 
-    c_ont = cot_mes.get(ontem, 0.0)
-    p_ont_v = ped_mes_val.get(ontem, 0.0)
-    p_ont_q = ped_mes_qtd.get(ontem, 0)
+    c_ont = cot_mes.get(ultimo_dia_util, 0.0)
+    p_ont_v = ped_mes_val.get(ultimo_dia_util, 0.0)
+    p_ont_q = ped_mes_qtd.get(ultimo_dia_util, 0)
 
     mtd_c = soma_periodo(cot_mes, ini, fim)
     mtd_p_v = ped_mtd_valor
     mtd_p_q = ped_mtd_qtd
 
-    mes_nome = MES_PT[ontem.month]
+    mes_nome = MES_PT[fim.month]
+    ano_painel = fim.year
     var_v = pct_variacao(ped_mtd_valor, ped_yoy_valor)
     var_q = pct_variacao(float(ped_mtd_qtd), float(ped_yoy_qtd))
-    ano_ant = ontem.year - 1
+    ano_ant = ano_painel - 1
+    dados_ate_fmt = dados_ate.strftime("%d/%m/%Y")
 
     # --- HTML executivo ---
     h = _html_esc
@@ -292,7 +331,7 @@ Painel comercial</div>
 <div style="font-size:24px;font-weight:700;margin-top:6px;line-height:1.2;">
 Cotações e pedidos de venda</div>
 <div style="font-size:14px;margin-top:10px;opacity:0.92;">
-{h(mes_nome)} {ontem.year} · Dados até <strong>{h(ontem.strftime('%d/%m/%Y'))}</strong>
+{h(mes_nome)} {ano_painel} · Dados até <strong>{h(dados_ate_fmt)}</strong>{h(sufixo_dados_ate)}
 · Atualizado em {h(em.strftime('%d/%m/%Y'))}</div>
 </td></tr>
 
@@ -347,7 +386,7 @@ Acumulado no mês</p>
 </tr>
 </table>
 <p style="margin:8px 0 0 0;font-size:12px;color:#64748b;">
-Intervalo: {h(ini.strftime('%d/%m/%Y'))} a {h(fim.strftime('%d/%m/%Y'))} ({h(mes_nome)} {ontem.year}).</p>
+Intervalo: {h(ini.strftime('%d/%m/%Y'))} a {h(fim.strftime('%d/%m/%Y'))} ({h(mes_nome)} {ano_painel}).</p>
 </td></tr>
 
 <tr><td style="padding:16px 24px 8px 24px;">
@@ -357,7 +396,7 @@ Pedidos de venda · mesmo período vs. {ano_ant}</p>
 <tr style="background:#f8fafc;">
 <th style="text-align:left;padding:12px 14px;border:1px solid #e2e8f0;font-weight:600;">Métrica</th>
 <th style="text-align:right;padding:12px 14px;border:1px solid #e2e8f0;font-weight:600;">{ano_ant}</th>
-<th style="text-align:right;padding:12px 14px;border:1px solid #e2e8f0;font-weight:600;">{ontem.year}</th>
+<th style="text-align:right;padding:12px 14px;border:1px solid #e2e8f0;font-weight:600;">{ano_painel}</th>
 <th style="text-align:right;padding:12px 14px;border:1px solid #e2e8f0;font-weight:600;">Variação</th>
 </tr>
 <tr>
@@ -392,7 +431,8 @@ Série diária · pedidos de venda (R$ e nº vendas)</p>
 <tr><td style="padding:8px 24px 8px 24px;">{fech_html}</td></tr>
 <tr><td style="padding:14px 24px 22px 24px;border-top:1px solid #e2e8f0;text-align:center;">
 <p style="margin:0;font-size:10px;color:#94a3b8;line-height:1.45;letter-spacing:0.02em;">
-Painel comercial — <strong style="color:#64748b;font-weight:600;">demo portfólio</strong> (dados fictícios).
+Desenvolvido por <strong style="color:#64748b;font-weight:600;">CS Analytics</strong>
+para Helibombas Helicoidal.
 </p>
 </td></tr>
 
@@ -405,7 +445,7 @@ Painel comercial — <strong style="color:#64748b;font-weight:600;">demo portfó
     # --- Texto plano (alternativa / arquivo .txt) ---
     linhas_txt = [
         "PAINEL COMERCIAL — COTAÇÕES E PEDIDOS DE VENDA",
-        f"{mes_nome} {ontem.year} · Dados até {ontem.strftime('%d/%m/%Y')} · Atualizado em {em.strftime('%d/%m/%Y')}",
+        f"{mes_nome} {ano_painel} · Dados até {dados_ate_fmt}{sufixo_dados_ate} · Atualizado em {em.strftime('%d/%m/%Y')}",
         "",
         "RESUMO (ÚLTIMO DIA ÚTIL)",
         "─" * 44,
@@ -659,7 +699,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Mostra assunto e corpo sem enviar.",
     )
+    p.add_argument(
+        "--modo-envio",
+        choices=("automatico", "manual"),
+        default="automatico",
+        help=(
+            "Destinatários do .env: automatico (EMAIL_AUTOMATICO_*) ou "
+            "manual (EMAIL_MANUAL_*)."
+        ),
+    )
     args = p.parse_args(argv)
+    modo_envio: ModoEnvio = args.modo_envio
 
     if args.cotacoes_so_abertas:
         modo_cot = "ao"
@@ -704,10 +754,10 @@ def main(argv: list[str] | None = None) -> int:
         atualizado_em = data_execucao
     elif args.data_referencia:
         hoje = date.fromisoformat(args.data_referencia)
-        ontem = hoje - timedelta(days=1)
+        ontem = ultimo_dia_util_antes_de(hoje)
     else:
         hoje = data_execucao
-        ontem = hoje - timedelta(days=1)
+        ontem = ultimo_dia_util_antes_de(hoje)
 
     if ini_periodo_livre and fim_periodo_livre:
         ini, fim = ini_periodo_livre, fim_periodo_livre
@@ -767,10 +817,9 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:
             print(f"Erro SQL nos totais YoY de pedidos: {e}", file=sys.stderr)
             return 1
-        if data_execucao.day == 1 and not args.sem_fechamento_automatico and not args.fechar_mes:
-            fech_ontem = data_execucao - timedelta(days=1)
-            ym = fech_ontem.year
-            mm = fech_ontem.month
+        if ontem.month != hoje.month and not args.sem_fechamento_automatico and not args.fechar_mes:
+            ym = ontem.year
+            mm = ontem.month
             try:
                 fech_lines, _, _ = executar_fechamento_mes(
                     conn,
@@ -834,36 +883,49 @@ def main(argv: list[str] | None = None) -> int:
         file=sys.stderr,
     )
 
-    assunto = (
-        f"Comercial | Cotações e pedidos de venda — {MES_PT[ontem.month]}/{ontem.year} "
-        f"(até {ontem.strftime('%d/%m/%Y')})"
-    )
+    assunto = montar_assunto_email(ini, fim)
     enviar = not args.sem_email and not args.dry_run_email
 
     if args.dry_run_email:
         if args.smtp:
             send_report_email(
-                assunto, corpo_txt, html_body=corpo_html, dry_run=True
+                assunto,
+                corpo_txt,
+                html_body=corpo_html,
+                dry_run=True,
+                modo_envio=modo_envio,
             )
         else:
             send_report_email_outlook(
-                assunto, corpo_txt, html_body=corpo_html, dry_run=True
+                assunto,
+                corpo_txt,
+                html_body=corpo_html,
+                dry_run=True,
+                modo_envio=modo_envio,
             )
     elif enviar:
         try:
+            dest = resolver_destinos(modo_envio)
             if args.smtp:
                 send_report_email(
-                    assunto, corpo_txt, html_body=corpo_html, dry_run=False
+                    assunto,
+                    corpo_txt,
+                    html_body=corpo_html,
+                    dry_run=False,
+                    modo_envio=modo_envio,
                 )
                 print("E-mail enviado (SMTP).", file=sys.stderr)
             else:
                 send_report_email_outlook(
-                    assunto, corpo_txt, html_body=corpo_html, dry_run=False
+                    assunto,
+                    corpo_txt,
+                    html_body=corpo_html,
+                    dry_run=False,
+                    modo_envio=modo_envio,
                 )
-                _para = (os.environ.get("EMAIL_PARA") or "").strip() or EMAIL_PADRAO_PARA
-                _cc = (os.environ.get("EMAIL_CC") or "").strip() or EMAIL_PADRAO_CC
                 print(
-                    f"E-mail enviado (Outlook) → Para: {_para}  |  Cc: {_cc}",
+                    f"E-mail enviado (Outlook, modo {modo_envio}) → "
+                    f"Para: {dest.para}  |  Cc: {dest.cc or '(sem)'}",
                     file=sys.stderr,
                 )
         except Exception as e:
