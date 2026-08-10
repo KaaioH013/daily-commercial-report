@@ -1,5 +1,5 @@
 # Relatório Comercial Diário — Memory Index
-> Atualizado: 2026-08-03 11:13
+> Atualizado: 2026-08-10 12:35
 
 ## Resumo executivo
 
@@ -60,8 +60,8 @@ Relatório comercial para coordenação de vendas da **Helibombas Helicoidal**:
 
 - **Correção de dias úteis** aplicada em 03/08/2026: `relatorio_diario.py` e `abrir_rascunho_relatorio.py`.
 - **Correção de fechamento** aplicada: trigger por mês em vez de `day == 1`.
-- Rascunho manual de fechamento de Julho/2026 gerado e revisado.
-- Próximo envio automático: 04/08/2026 às 09h (Agosto, dados até 03/08).
+- **10/08/2026 — follow-up de cotações (sem alteração de código):** consultas no banco (semana 03–07/08) e geração de planilhas/templates para follow-up. Detalhes em `SESSION.md`.
+- **Consultas de cotações no ERP:** tabela `VE_ORCAMENTOS` (data `DTCADASTRO`, usuário `INSERTNAME`, valor `VLRORCADO`, status `STATUS`). Abertas = `STATUS IN ('A','O')`; excluir `FN_FORNECEDORES.UF = 'EX'`. `FN_FORNECEDORES` não tem telefone/e-mail comercial (só `ENTFONE`/`ENTEMAIL` de entrega).
 
 ## Arquivos-chave
 
